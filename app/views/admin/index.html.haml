@@ -1,19 +1,33 @@
 - content_for :before_title, 'Admin Tools — '
 .container.admin
-  %h1
-    %a{href: '/requested_accounts'}
-      Requested Accounts:
-      = RequestedAccount.count
+  .admin-summary
+    .admin-summary__counts
+      %h1
+        %a{href: '/tickets/dashboard'}
+          Open Tickets:
+          = TicketDispenser::Ticket.where(status: TicketDispenser::Ticket::Statuses::OPEN).count
 
-  %h1
-    %a{href: '/tickets/dashboard'}
-      Open Tickets:
-      = TicketDispenser::Ticket.where(status: TicketDispenser::Ticket::Statuses::OPEN).count
+      - requested_accounts = RequestedAccount.count
+      - if requested_accounts.positive?
+        %h1
+          %a{href: '/requested_accounts'}
+            Requested Accounts:
+            = requested_accounts
+
+    - healthy = @process_health.problem_count.zero?
+    %h1
+      %a.system-health{href: '/admin/health', class: healthy ? 'system-health--ok' : 'system-health--problem'}
+        %span.system-health__indicator{'aria-hidden': 'true'}= healthy ? '✓' : '!'
+        = t('process_health.summary')
+        %span.sr-only= healthy ? t('process_health.statuses.ok') : t('process_health.needs_attention')
 
   .admin-links-grid
     .admin-links-column
       %h2 AI-related tools
       %ul
+        - if Features.article_audit?
+          %li
+            %a{href: '/article_audits'} Article Audit
         %li
           %a{href: '/ai_edit_alerts_stats'} AI alert dashboard (CURRENT TERM)
         %li
@@ -47,6 +61,8 @@
           %a{href: '/feedback_form_responses'} Feedback Form Responses
         %li
           %a{href: '/sidekiq'} Job queue
+        %li
+          %a{href: '/tagged_courses'} Course tags
         %li
           %a{href: '/unsubmitted_courses'} Unsubmitted Courses
         - if Features.canvas_integration?

@@ -39,10 +39,10 @@ class ApplicationController < ActionController::Base
 
     # Special case for download/raw data paths:
     # Sending users directly to these after login can be confusing (blank page or download starts).
-    # Instead, we send them to the home page with a clear success message and a link.
+    # Instead, we send them to the home page with a clear success message and a link,
+    # which shared/_flash builds from this path.
     if path.include?('ungreeted') || path.include?('csv')
-      flash[:notice] = t('error.login_success_download_html',
-                         link: helpers.link_to(t('error.download_here'), path)).html_safe
+      flash[:download_path] = path
       return root_path
     end
 
@@ -130,9 +130,11 @@ class ApplicationController < ActionController::Base
   private
 
   def set_locale
-    # Saved user locale takes precedence over language preferences from HTTP headers.
+    # Course home wiki language takes precedence over language preferences from HTTP headers.
+    preferred_locale_from_course
+    # Saved user locale takes precedence over course home wiki language.
     preferred_locale_from_user
-    # Param takes precedence over saved user local
+    # Param takes precedence over saved user locale.
     preferred_locale_from_param
 
     preferred_locale = http_accept_language.preferred_language_from I18n.available_locales
@@ -147,6 +149,19 @@ class ApplicationController < ActionController::Base
   def preferred_locale_from_param
     return unless params[:locale]
     http_accept_language.user_preferred_languages.unshift(params[:locale])
+  end
+
+  # On course pages, use the language of the course's home wiki, so that
+  # people who follow a course link see the course in its own language.
+  # Reads the course from the route, like #require_permissions.
+  def preferred_locale_from_course
+    path = request.path_parameters
+    return unless path[:school] && path[:titleterm]
+    language = Course.joins(:home_wiki)
+                     .where(slug: "#{path[:school]}/#{path[:titleterm]}")
+                     .pick('wikis.language')
+    return unless language
+    http_accept_language.user_preferred_languages.unshift(language)
   end
 
 

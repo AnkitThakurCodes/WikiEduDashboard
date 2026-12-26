@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { map } from 'lodash-es';
 import Select from 'react-select';
 
-import { wikiNamespaceLabel } from '../../utils/wiki_utils';
+import { parseWikiNamespaceKey, wikiNamespaceLabel } from '../../utils/wiki_utils';
 
 const projects_namespaces_ids = JSON.parse(ProjectNamespaces);
 
@@ -12,8 +12,7 @@ const NamespaceSelect = (props) => {
 
   useEffect(() => {
     const namespaces = props.namespaces.map((wiki_ns) => {
-      const wiki = wiki_ns.split('-')[0];
-      const namespace = wiki_ns.split('-')[2];
+      const { wiki, namespace } = parseWikiNamespaceKey(wiki_ns);
       const label = wikiNamespaceLabel(wiki, namespace);
       const value = wiki_ns;
       return { label, value };
@@ -36,7 +35,7 @@ const NamespaceSelect = (props) => {
       const project = wiki.project;
       const domain = `${language}.${project}.org`;
       return current_namespaces.filter((wiki_ns) => {
-        return wiki_ns.split('-')[0] === domain;
+        return parseWikiNamespaceKey(wiki_ns).wiki === domain;
       });
     }).reduce((a, b) => a.concat(b));
   updateNamespaces(updated_namespaces);
@@ -69,18 +68,29 @@ const NamespaceSelect = (props) => {
     props.onChange(namespaces);
   };
 
-  if (props.readOnly) {
-    const lastIndex = props.namespaces.length - 1;
+  // A wiki with no namespaces of its own is tracked in mainspace, as in
+  // Course#tracked_namespaces.
+  const effectiveNamespaces = () => {
+    return props.wikis.flatMap((wiki) => {
+      const domain = `${wiki.language || 'www'}.${wiki.project}.org`;
+      const wikiNamespaces = props.namespaces.filter(wiki_ns => parseWikiNamespaceKey(wiki_ns).wiki === domain);
+      return wikiNamespaces.length ? wikiNamespaces : [`${domain}-namespace-0`];
+    });
+  };
 
-    const namespaceList = map(props.namespaces, (wiki_ns, index) => {
+  if (props.readOnly) {
+    const namespaces = effectiveNamespaces();
+    const lastIndex = namespaces.length - 1;
+
+    const namespaceList = map(namespaces, (wiki_ns, index) => {
       const comma = (index !== lastIndex) ? ', ' : '';
-      const wiki = wiki_ns.split('-')[0];
-      const namespace = wiki_ns.split('-')[2];
+      const { wiki, namespace } = parseWikiNamespaceKey(wiki_ns);
       const label = wikiNamespaceLabel(wiki, namespace);
       return <span key={wiki_ns}>{label}{comma}</span>;
     });
     return (
       <>
+        <span className="text-input-component__label"><strong>{I18n.t('courses.namespaces')}:&nbsp;</strong></span>
         {namespaceList}
       </>
     );

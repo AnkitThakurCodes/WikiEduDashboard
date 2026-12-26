@@ -21,6 +21,7 @@
 # Author: Raymond
 # Author: Robby
 # Author: SaldırganSincap
+# Author: Srf123
 # Author: Stjn
 # Author: Verdy p
 # Author: Vojtěch Dostál
@@ -88,7 +89,8 @@ qqq:
       Button for logging out (for registered users)
       {{Identical|Log out}}
     my_dashboard: My Dashboard link
-    navigation_menu: Accessible name for the button that opens and closes the main navigation menu.
+    navigation_menu: Accessible name for the button that opens and closes the main
+      navigation menu.
     recent_activity: Link to recent activity (for registered users)
     request_account: '{{Identical|Request an account}}'
     search: Input box for Frequently Asked Questions search (Wiki Ed only)
@@ -110,6 +112,9 @@ qqq:
       Heading for part of the interface that shows details about something
       {{Identical|Details}}
     confirm: '{{Identical|OK}}'
+  article_audit:
+    feedback:
+      save: '{{Identical|Save}}'
   dashboard:
     create_note: |-
       Instructions on how to create a course.
@@ -200,6 +205,8 @@ qqq:
     see_more: Message indicating that there are more articles to load
     see_more_tooltip: Tooltip message shown when hovering on "See More" button for
       loading additional articles
+    added_by: Read by screen readers at the start of a passage that the Article Viewer
+      highlights as added by one editor. %{author} is a username.
     title: |-
       Label for an article title.
       {{Identical|Title}}
@@ -439,6 +446,9 @@ qqq:
         (Wiki Ed only)
         {{Identical|Subject}}
     current: Label for the list of current courses
+    data_download_generating: Notification message informing the user that their requested
+      export file is currently being generated and they will be notified when it is
+      ready to download.
     delete_course: Button to delete a course
     delete_suggestion: '{{Identical|Delete}}'
     dismiss_survey: |-
@@ -458,7 +468,16 @@ qqq:
         do not correspond to a valid wiki
       invalid_slug: Error message indicating blank school/title in course slug.
       duplicate_slug: Error message indicating duplicate course slug.
+      invalid_grant_id: Error shown when the grant ID entered is not on the list of
+        valid grant IDs. %{grant_id} is the ID that was entered.
+      grant_ids_unavailable: Error shown when the list of valid grant IDs cannot be
+        loaded, so a grant ID cannot be checked
     feedback: '{{Identical|Feedback}}'
+    grant_id: Label for the field where a program's grant ID is entered (P&E only)
+    grant_id_checking: Shown under the grant ID field while the grant ID entered is
+      being checked against the list of valid grant IDs
+    grant_id_help: Instructions shown under the grant ID field while editing a program's
+      details
     gradeables_none: Message indicating that the course has no gradeable items in
       the timeline (Wiki Ed only)
     instructor: |-
@@ -674,6 +693,8 @@ qqq:
     view: Label for the number of article views.
     descriptions: '{{identical|Description}}'
     labels: '{{identical|Label}}'
+    other: Heading for the group of other Wikidata edit counts (qualifiers, references,
+      redirects, reverts, restorations) in the Wikidata stats panel.
     form_qualifiers: Formaly used
   namespace:
     main: Long label for the Main namespace.

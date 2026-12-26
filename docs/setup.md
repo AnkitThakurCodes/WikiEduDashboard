@@ -10,6 +10,7 @@
 - [Importing data and using the development environment](#importing-data-and-using-the-development-environment)
   - [Set up OAuth integration (optional — skip unless you are working on WikiEdits features)](#set-up-oauth-integration-optional--skip-unless-you-are-working-on-wikiedits-features)
   - [Populate example data](#populate-example-data)
+  - [Working with a copy of production data](#working-with-a-copy-of-production-data)
   - [Develop](#develop)
   - [Design](#design)
   - [Hot Module Replacement](#hot-module-replacement)
@@ -108,7 +109,7 @@ If you know your way around Rails, here's the very short version. Some additiona
        - Install [Ruby DevKit](https://github.com/oneclick/rubyinstaller/wiki/Development-Kit)
 - Install Node:
   - Debian: `sudo apt install nodejs`
-  - OSX: `brew install node` (this assumes you are using [homebrew](brew.sh))
+  - OSX: `brew install node` (this assumes you are using [homebrew](https://brew.sh))
   - Windows: [Download the installer](https://nodejs.org/)
 
 - Create mysql development and test database:
@@ -207,7 +208,30 @@ with a few example events with editing activity.
 
 
 2. **Import revision and upload data**
-  - Start Sidekiq, or run updates via rails console.
+  - Start Sidekiq in a separate terminal:
+    - $ `bundle exec sidekiq`
+  - Alternatively, run updates manually via the rails console.
+
+## Working with a copy of production data
+
+Wiki Education staff sometimes load a production database dump for local work.
+A dump holds personal data that isn't public — email addresses, real names,
+support-ticket messages, feedback, account credentials — so scrub it
+immediately after loading, and before running anything else against it,
+including an AI coding agent:
+
+1. Keep the dump outside the repository, and delete it once it is loaded.
+2. Load it into your development database. A production dump names its own
+   database; strip the `CREATE DATABASE` and `USE` lines first, e.g.
+   `` sed -e '/^CREATE DATABASE /d' -e '/^USE `dashboard`;/d' ``.
+3. $ `bin/rails db:environment:set RAILS_ENV=development`
+4. $ `bin/rails dev:scrub_personal_data`
+
+The scrub reports only how many rows it changed. What it overwrites, and what it
+deliberately keeps (usernames, survey responses, user profiles, private courses,
+passcodes), is listed in `config/personal_data_columns.yml`. When a migration
+adds a text column, `spec/lib/scrub_personal_data_spec.rb` fails until the
+column is added to one of those lists.
 
 ## Develop
 1. **Start Redis** (if not already running as daemon)
@@ -222,7 +246,17 @@ with a few example events with editing activity.
 
       $ `redis-server /usr/local/etc/redis.conf`
 
-2. **Start the server**
+2. **Start Sidekiq** (background worker queue)
+    - Sidekiq processes asynchronous background jobs such as course data updates, revision imports, and Wikipedia edits. Without it, courses will not automatically pull revision statistics from Wikipedia.
+
+      In a separate terminal window, start Sidekiq:
+
+      $ `bundle exec sidekiq`
+
+      - **Web Dashboard:** Monitor queues, retries, and active jobs at [http://localhost:3000/sidekiq](http://localhost:3000/sidekiq).
+      - **Configuration & Schedules:** Queue configurations are defined in `config/sidekiq.yml`, and recurring scheduled jobs run via `sidekiq-cron` (defined in `config/schedule.yml`).
+
+3. **Start the server**
 
     - OSX/Debian: Use guard. This tool starts the rails development server (on localhost:3000).
     It also watches the files, and will automatically restart the server when rails files are
@@ -234,17 +268,17 @@ with a few example events with editing activity.
 
       $ `rails s`
 
-3. **Compile assets**
+4. **Compile assets**
 
     The `yarn start` command will build the project's javascripts and stylesheets(in lieu of the rails asset pipeline), and watch the assets directory, recompiling after changes to javascript, jsx and stylesheet files. Using `yarn build` instead will generate the minified production version of assets.
 
     You can also use `yarn hot` to enable HMR. [See more](#hot-module-replacement).
 
-4. The frontend is now visible at http://localhost:3000/
+5. The frontend is now visible at http://localhost:3000/
 
-5. Sign in and visit http://localhost:3000/campaigns to create a campaign.
+6. Sign in and visit http://localhost:3000/campaigns to create a campaign.
 
-6. To set up test users and data, see [User Roles](user_roles.md)
+7. To set up test users and data, see [User Roles](user_roles.md)
 
 ## Design
 

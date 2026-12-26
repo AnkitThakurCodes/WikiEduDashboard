@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_dependency "#{Rails.root}/lib/word_count"
+require_dependency "#{Rails.root}/lib/course_training_progress_manager"
 
 #= Utilities for calcuating statistics for course activity
 class CourseStatistics
@@ -15,6 +16,7 @@ class CourseStatistics
     find_upload_ids
     find_upload_usage
     find_user_counts
+    find_trained_student_count
     find_new_article_ids
     find_edited_article_ids
   end
@@ -85,7 +87,22 @@ class CourseStatistics
     nonstudents = CoursesUsers.where(course_id: @course_ids, role: [1, 2, 3, 4])
     @nonstudent_ids = nonstudents.pluck(:user_id).uniq
     @pure_student_ids = @student_ids - @nonstudent_ids
-    @trained_student_count = User.where(id: @pure_student_ids, trained: true).count
+  end
+
+  # A student counts as trained if they have no overdue training modules in any
+  # of the courses: the same rule as each course's trained_count. Courses from
+  # before dashboard training use the legacy on-wiki 'trained' flag instead.
+  def find_trained_student_count
+    untrained_ids = @courses.flat_map { |course| untrained_student_ids(course) }
+    @trained_student_count = (@pure_student_ids - untrained_ids).count
+  end
+
+  def untrained_student_ids(course)
+    if CourseTrainingProgressManager.dashboard_training?(course)
+      course.students_with_overdue_training.map(&:id)
+    else
+      course.students.where(trained: false).pluck(:id)
+    end
   end
 
   def find_new_article_ids
@@ -108,15 +125,29 @@ class CourseStatistics
   end
 
   # Deleted articles have no articles_courses records (see ArticleNamespacesManager),
-  # so they are found through their article course timeslices, which the purge keeps
-  # for deleted articles. 'revision_count > 0' skips timeslices with only system
-  # revisions.
+  # so they are found through their timeslices (ACUWT for ACUWT courses, ACT
+  # otherwise), which the purge keeps for deleted articles.
   def deleted_new_article_ids
-    new_article_ids = ArticleCourseTimeslice.where(course_id: @course_ids, tracked: true,
-                                                   new_article: true)
-                                            .where('revision_count > 0')
-                                            .select(:article_id)
+    acuwt_ids = acuwt_course_ids
+    (deleted_new_article_ids_from(ArticleCourseUserWikiTimeslice, acuwt_ids) +
+      deleted_new_article_ids_from(ArticleCourseTimeslice, @course_ids - acuwt_ids)).uniq
+  end
+
+  # 'revision_count > 0' skips timeslices with only system revisions.
+  def deleted_new_article_ids_from(timeslice_class, course_ids)
+    return [] if course_ids.empty?
+
+    new_article_ids = timeslice_class.where(course_id: course_ids, tracked: true,
+                                            new_article: true)
+                                     .where('revision_count > 0')
+                                     .select(:article_id)
     Article.where(namespace: Article::Namespaces::MAINSPACE, deleted: true,
                   id: new_article_ids).pluck(:id)
+  end
+
+  # The SQL filter narrows the candidates down, so only those get their flags deserialized.
+  def acuwt_course_ids
+    Course.where(id: @course_ids).where('flags LIKE ?', '%use_acuwt%')
+          .select(&:use_acuwt?).map(&:id)
   end
 end

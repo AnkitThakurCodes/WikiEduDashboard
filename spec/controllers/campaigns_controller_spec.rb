@@ -241,6 +241,18 @@ describe CampaignsController, type: :request do
       expect(response.status).to eq(302) # redirect to /overview
       expect(CampaignsCourses.find_by(id: campaigns_course.id)).to be_nil
     end
+
+    it 'escapes the course title in the confirmation notice' do
+      payload = '<img src=x onerror=alert(1)>'
+      course.update!(title: payload)
+      allow_any_instance_of(ApplicationController).to receive(:current_user)
+        .and_return(create(:admin))
+      put "/campaigns/#{campaign.slug}/remove_course",
+          params: request_params.merge(course_title: course.title)
+      follow_redirect!
+      expect(response.body).not_to include(payload)
+      expect(response.body).to include('&lt;img src=x onerror=alert(1)&gt;')
+    end
   end
 
   describe '#users.json' do
@@ -314,6 +326,40 @@ describe CampaignsController, type: :request do
 
     it 'shows properties of the campaign' do
       expect(response.body).to include(campaign.description)
+    end
+  end
+
+  describe '#show.json' do
+    let(:campaign) { create(:campaign) }
+    let(:organizer) { create(:user, username: 'Organizer') }
+
+    before do
+      create(:campaigns_user, campaign:, user: organizer,
+                              role: CampaignsUsers::Roles::ORGANIZER_ROLE)
+    end
+
+    def editable
+      get "/campaigns/#{campaign.slug}.json"
+      Oj.load(response.body)['campaign']['editable']
+    end
+
+    it 'marks the campaign editable for an admin' do
+      login_as create(:admin)
+      expect(editable).to be(true)
+    end
+
+    it 'marks the campaign editable for one of its organizers' do
+      login_as organizer
+      expect(editable).to be(true)
+    end
+
+    it 'does not mark it editable for another signed-in user' do
+      login_as create(:user, username: 'Outsider')
+      expect(editable).to be(false)
+    end
+
+    it 'does not mark it editable for a logged-out visitor' do
+      expect(editable).to be(false)
     end
   end
 
@@ -427,6 +473,13 @@ describe CampaignsController, type: :request do
         end
       end
 
+      it 'sorts by views when asked to' do
+        get "/campaigns/#{campaign.slug}/articles", params: { sort: 'view_sum', direction: 'desc' }
+
+        expect(response).to be_successful
+        expect(response).to render_template(:articles)
+      end
+
       context 'when too_many_articles is true' do
         before do
           allow_any_instance_of(CoursesPresenter).to receive(:too_many_articles?).and_return(true)
@@ -528,6 +581,66 @@ describe CampaignsController, type: :request do
     it 'returns 404 if campaign does not exists' do
       get '/campaigns/non-existent-slug/refresh'
       expect(response.status).to eq(404)
+    end
+  end
+
+  describe '#users' do
+    let(:campaign) { create(:campaign) }
+    let(:course1) { create(:course, title: 'Biology 101', slug: 'State/Biology_101_(Fall_2024)') }
+    let(:course2) { create(:course, title: 'History of Art', slug: 'Arts/History_of_Art') }
+    let(:user1) { create(:user, username: 'AliceEditor') }
+    let(:user2) { create(:user, username: 'BobWriter') }
+
+    before do
+      campaign.courses << course1 << course2
+      create(:courses_user, course: course1, user: user1,
+                            role: CoursesUsers::Roles::STUDENT_ROLE, revision_count: 40)
+      create(:courses_user, course: course2, user: user2,
+                            role: CoursesUsers::Roles::STUDENT_ROLE, revision_count: 10)
+    end
+
+    it 'renders 200 and lists campaign users' do
+      get "/campaigns/#{campaign.slug}/users"
+      expect(response.status).to eq(200)
+      expect(response.body).to include('AliceEditor')
+      expect(response.body).to include('BobWriter')
+    end
+
+    it 'filters by username_query' do
+      get "/campaigns/#{campaign.slug}/users", params: { username_query: 'alice' }
+      expect(response.body).to include('AliceEditor')
+      expect(response.body).not_to include('BobWriter')
+    end
+
+    it 'filters by edit_count_min and edit_count_max' do
+      get "/campaigns/#{campaign.slug}/users", params: { edit_count_min: 20, edit_count_max: 50 }
+      expect(response.body).to include('AliceEditor')
+      expect(response.body).not_to include('BobWriter')
+    end
+
+    it 'filters by multiple programs' do
+      get "/campaigns/#{campaign.slug}/users", params: { program: [course2.id] }
+      expect(response.body).to include('BobWriter')
+      expect(response.body).not_to include('AliceEditor')
+
+      get "/campaigns/#{campaign.slug}/users", params: { program: [course1.id, course2.id] }
+      expect(response.body).to include('AliceEditor')
+      expect(response.body).to include('BobWriter')
+    end
+
+    it 'paginates 25 users per page on the backend' do
+      26.times do |i|
+        u = create(:user, username: "Student#{i}")
+        create(:courses_user, course: course1, user: u,
+                              role: CoursesUsers::Roles::STUDENT_ROLE, revision_count: 1)
+      end
+
+      get "/campaigns/#{campaign.slug}/users"
+      expect(assigns(:courses_users).length).to eq(25)
+      expect(assigns(:courses_users).total_entries).to eq(28)
+
+      get "/campaigns/#{campaign.slug}/users", params: { page: 2 }
+      expect(assigns(:courses_users).length).to eq(3)
     end
   end
 end

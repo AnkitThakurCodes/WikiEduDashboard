@@ -45,6 +45,7 @@ lb:
     log_in: Aloggen
     log_out: Ausloggen
     my_dashboard: Meng Iwwersiichtssäit
+    navigation_menu: Navigatiounsmenü
     okay: OK
     recent_activity: Rezent Aktivitéit
     report_problem: E Problem mellen
@@ -66,12 +67,43 @@ lb:
     change: Änneren
     details: Detailer
     confirm: OK
+    confirm_generic: Sidd Dir sécher, datt Dir dat maache wëllt?
     opt_yes: jo
     opt_no: nee
     print: Drécken
     sort: Sortéieren
+  article_audit:
+    url_label: Artikel-URL
+    article: Artikel
+    wiki: Wiki
+    status: Status
+    duration: Dauer
+    version: Versioun
+    error: Feeler
+    whole_article: Ganzen Artikel
+    tabs:
+      article: Artikel
+      details: Detailer
+    statuses:
+      partial: Partiell
+    categories:
+      infobox: Infobox
+      links: Linken
+      new_article: Neien Artikel
+    feedback:
+      accurate_options:
+        "yes": Jo
+        "no": Nee
+      show_to_participants_options:
+        "yes": Jo
+        maybe: Villäicht
+        "no": Nee
+      save: Späicheren
+      saved: Gespäichert
+      responses: Äntwerten
+      user: Benotzer
   article_statuses:
-    not_yet_started: Fir unzefänken
+    not_yet_started: Éischt Schrëtt
     in_progress: An enger Sandkaul schaffen
     ready_for_review: Schabloun erweideren
     ready_for_mainspace: Aarbecht an den Haaptnummraum réckelen
@@ -100,6 +132,7 @@ lb:
       timestamp: Zäitstempel
       last_week: Lescht Woch
       sections:
+        general_stats: Allgemeng Statistiken
         name: Numm
         description: Beschreiwung
   system_stats:
@@ -113,6 +146,7 @@ lb:
       active: Aktiv
       archived: Archivéiert
     kpis:
+      article_views: Artikelopriff
       new_editors: Nei Editeuren
       active_programs: Aktiv Programmen
     tables:
@@ -124,6 +158,7 @@ lb:
       username: Benotzernumm
       courses: Coursen
       active: Aktiv
+      students: Studenten
       active_in_year: Aktiv am Joer
       "yes": Jo
       "no": Nee
@@ -149,7 +184,7 @@ lb:
     project: Projet
     deleted: (geläscht)
     edited: Geännert Artikelen
-    edited_by: Geännert vum %{author}
+    edited_by: 'Geännert vum:'
     edited_mobile: Artikelen
     edited_none: Et gëtt nach keng geännert Artikelen.
     filter:
@@ -188,13 +223,15 @@ lb:
       does_not_exist: Dësen Artikel gëtt et net op Wikipedia
     see_more: Méi gesinn
     search: A Wikipedia no engem Artikel sichen
+    added_by: Derbäigesat vum %{author}
     show_cumulative_changes: Kumulativ Ännerunge weisen
     show_current_version: Aktuell Versioun weisen
     title: Titel
     title_example: Titel vum Artikel
     view: Artikel weisen
     view_all: All weisen
-    view_doc: D'Zomme vun de Kéiere wou all Artikel während dem Projet gewise gouf
+    view_doc: Geschaten Opriff zënter der éischter Ännerung vum éischte Student, bis
+      haut. Fir prezis Säitenopruffszuelen, gitt op pageviews.toolforge.org.
     view_on_wiki: Op der Wiki weisen
     article_size: Artikelgréisst
     edit_size: Gréisst änneren
@@ -278,6 +315,8 @@ lb:
     organizers: Organisateuren
     random_passcode: en zoufällege Passcode
     remove_course_tooltip: Aus der Kampagne entfernen.
+    students_small: Studenten
+    student_course: Studenten no Cours
     title: Titel
     use_start_end_dates: Ufanks- a Schlussdatumer benotzen
     search: Sichen
@@ -372,6 +411,7 @@ lb:
       invalid_language_or_project: Ongülteg Sprooch/Projet
       invalid_slug: Schoul/Titel eidel fir de Cours.
       duplicate_slug: Et gëtt schonn e Programm mam Numm %{slug}.
+    expected_students: Erwaarte Studenten
     features_feedback: 'Automatiséiert Virschléi:'
     feedback: Feedback
     instructor:
@@ -449,6 +489,15 @@ lb:
     survey:
       notification_message: Bedeelegt Iech un eiser Ëmfro zu dësem Cours.
       link: Bei der Ëmfro matmaachen
+  course_application_forms:
+    save: Späicheren
+    saved: Gespäichert
+  course_application_reviews:
+    real_name: Richtegen Numm
+    status: Status
+    delete: Läschen
+    answers: Äntwerten
+    download_csv: CSV eroflueden
   course_instructor_notification:
     send_notification_button_text: Schécken
     notification_empty_message: De Sujet an de Message kënnen net eidel sinn
@@ -519,13 +568,15 @@ lb:
       relevant_links: Relevant Linken
     bad_work:
       learn_more_button: Fir méi ze wëssen
+      quality_problems_button: Qualitéitsproblemer?
     overview: Iwwersiicht %{prefix}
     reviewing_articles: Artikelen nokucken
     select_student:
       title: '%{prefix} eraussichen'
   metrics:
-    editors_doc: Dëst ass d'Zuel vun eenzele Benotzer, déi am Cours Artikele geännert
-      hunn.
+    active_editors: Aktiv Editeuren
+    edits: Ännerungen
+    editors_doc: D'Zuel vun eenzelen ageschriwwenen Editeuren
     program_date_doc: Dëst ass den Datum vum Programm.
     last_update: Lescht Aktualiséierung vun de Statistiken
     next_update: Nächst erwaart Aktualiséierung
@@ -550,6 +601,8 @@ lb:
     uploads_in_use_count:
       one: Fichier, deen an engem Artikel benotzt gëtt
       other: Fichieren, déi an Artikele benotzt ginn
+    view_count_description: Artikelopriff
+    view: Opriff
     word_count: Wierder derbäigesat
     word_count_average: Duerchschnëttlech Zuel vu Wierder
     general: Allgemeng
@@ -590,6 +643,7 @@ lb:
     campaign: Campagne
     courses: Coursen
     download_csv: Als CSV eroflueden
+    empty: keng Statistike berechent
     groups:
       general: Allgemeng
       after: Nom Cours
@@ -677,7 +731,7 @@ lb:
     delete_timeline_and_start_over: Zäitplang läschen
     done: Fäerdeg
     due_default: Nächst Woch fälleg
-    empty_week_1: Fir unzefänken.
+    empty_week_1: Fir unzefänken,
     empty_week_3: oder
     first_week_title: Éischt aktiv Woch
     gradeable_value: Wäert
@@ -689,6 +743,7 @@ lb:
     title: Chronologie
     view_full_timeline: Kompletten Zäitplang weisen
     week_number: Woch %{number}
+    standard_block_match_unknown: Onbekannt
     sandbox_mode: Sandkaul-Modus
   training:
     continue: Virufueren (%{progress})
@@ -743,7 +798,8 @@ lb:
     time_doc: D'Zäit vun all Eroplueden an Ärer lokaler Zäit
     uploaded_by: Eropgeluede vum
     uploaded_on: Eropgelueden de(n)
-    usage_doc: Zuel vu Wikipedia-Artikelen an deenen dës Bild ze gesinn ass.
+    usage_doc: Zuel vu Säiten am Haaptnummraum vun engem Wikimedia-Projet, déi dëse
+      Fichier benotzen.
     usage_count_gallery_tile:
       one: An 1 Artikel benotzt
       other: A(n) %{count} Artikele benotzt
@@ -889,11 +945,13 @@ lb:
     article_quality_wikidata: Qualitéit vum Element (0-100)
     average_views: Duerchschnëttlech gekuckt pro Dag
     category_search: Kategorie Sichen
+    fetching_pageviews: Säitenopriff ginn ofgeruff
     filtered_articles: Gefiltert Artikelen
     hide_options: Optioune verstoppen
     more_results: Méi Resultater
     no_article_found: Keng Artikelen an dëser Kategorie fonnt
     page_assessment_class: Klass
+    page_views_not_found: Säitenopriff net fonnt!
     relevanceIndex: Relevanzindex
     remove_article: Artikel ewechhuelen
     search: Sichen
@@ -928,6 +986,8 @@ lb:
     cancel_note_creation: Ofbriechen
     cancel_edit_note: Ofbriechen
     save_note: Späicheren
+  tagged_courses:
+    download_csv: CSV eroflueden
   form_search:
     search: Sichen
     advanced_search: Erweidert Sich
@@ -939,6 +999,11 @@ lb:
   lti_integrations:
     course: Cours
     installed: Installéiert
+  process_health:
+    status: Status
+    never: Ni
+    statuses:
+      ok: OK
   lti:
     beta_feedback:
       link: Feedback schécken
@@ -954,6 +1019,7 @@ lb:
     assignment_view:
       status:
         in_progress: Amgaang
+        not_started: Net ugefaangen
       open_on_wikipedia: Op Wikipedia opmaachen
       show: Weisen
       hide: Verstoppen
@@ -961,10 +1027,13 @@ lb:
         loading: …
         not_found: Keng Sandkaul fonnt
       roster:
+        student: Student
         username: Benotzernumm
         status: Status
         sandbox: Sandkaul
       article_work:
+        created: Ugefaangen
+        not_created_yet: Net ugefaangen
         characters: Zeechen derbäigesat
         references: Referenzen derbäigesat
         revisions: Ännerungen

@@ -11,6 +11,7 @@ require_dependency "#{Rails.root}/app/workers/notify_untrained_users_worker"
 require_dependency "#{Rails.root}/app/workers/announce_course_worker"
 require_dependency "#{Rails.root}/lib/alerts/check_timeline_alert_manager"
 require_dependency "#{Rails.root}/lib/errors/rescue_errors"
+require_dependency "#{Rails.root}/lib/grant_id_list"
 
 #= Controller for course functionality
 class CoursesController < ApplicationController
@@ -32,10 +33,12 @@ class CoursesController < ApplicationController
     require_signed_in
 
     course_creation_manager = CourseCreationManager.new(course_params, wiki_params,
+                                                        courses_wikis_params,
                                                         params[:course][:scoping_methods],
                                                         initial_campaign_params,
                                                         instructor_role_description, current_user,
-                                                        params[:course][:ta_support])
+                                                        params[:course][:ta_support],
+                                                        confidential: confidential_param?)
     unless course_creation_manager.valid?
       render json: { message: course_creation_manager.invalid_reason },
              status: :not_found
@@ -50,7 +53,8 @@ class CoursesController < ApplicationController
   def update
     validate
     slug_from_params if should_set_slug?
-    reject_rename_of_event_synced_course { return }
+    reject_disallowed_rename { return }
+    reject_invalid_grant_id { return }
     handle_course_announcement(@course.instructors.first)
     @course.update update_params
     update_courses_wikis
@@ -115,6 +119,8 @@ class CoursesController < ApplicationController
   def articles
     set_course
     set_limit
+    set_after_article_id
+    set_user_id
   end
 
   def users
@@ -255,6 +261,8 @@ class CoursesController < ApplicationController
   def needs_update
     @course = find_course_by_slug(params[:id])
     require_update_permission
+    # A full update rebuilds the course's timeslices, so it also moves legacy courses to ACUWT.
+    @course.flags[:use_acuwt] = true
     @course.update(needs_update: true)
     render json: { result: I18n.t('courses.creator.update_scheduled') },
            status: :ok
@@ -350,8 +358,39 @@ class CoursesController < ApplicationController
                                                instructor:) if instructor
   end
 
+  # A privacy-mode course reaches this only with its stored title and school
+  # (see #reject_rename_of_confidential_course), so its slug is rebuilt from the
+  # obfuscated stand-ins and can still follow a new term, as a clone's must.
   def should_set_slug?
     %i[title school].all? { |key| params[:course].key?(key) }
+  end
+
+  # Privacy mode is a Wiki Ed feature: the P&E Dashboard has no admin workflow
+  # for the real values, and the obfuscated stand-ins are English.
+  def confidential_param?
+    return false unless Features.wiki_ed?
+    ActiveRecord::Type::Boolean.new.cast(params[:course][:confidential]).present?
+  end
+
+  # Each guard renders and then yields to the caller's block, which returns from
+  # the action, so at most one of them renders.
+  def reject_disallowed_rename(&)
+    reject_rename_of_confidential_course(&)
+    reject_rename_of_event_synced_course(&)
+  end
+
+  # The obfuscated title and school of a privacy-mode course are what keep it
+  # anonymous, so editing them would deanonymize the course. Admins change the
+  # real values through ConfidentialCourseDetailsController instead.
+  def reject_rename_of_confidential_course
+    return unless @course.confidential?
+    return unless renaming?(:title) || renaming?(:school)
+    render json: { message: I18n.t('courses.error.confidential_rename') }, status: :conflict
+    yield
+  end
+
+  def renaming?(key)
+    params[:course].key?(key) && params[:course][key] != @course.send(key)
   end
 
   def slug_from_params(course = params[:course])
@@ -377,6 +416,31 @@ class CoursesController < ApplicationController
     return unless params[:course][:slug].present? && params[:course][:slug] != @course.slug
     render json: { message: I18n.t('courses.error.event_sync_rename') }, status: :conflict
     yield
+  end
+
+  # A new grant ID must be on the grant ID spreadsheet. The course's current ID
+  # is not checked again, because the client sends it back with every save,
+  # and a course can always clear its grant ID.
+  def reject_invalid_grant_id
+    return unless course_params.key?(:grant_id)
+    grant_id = normalized_grant_id
+    return if grant_id.nil? || grant_id == @course.grant_id
+    message = grant_id_error(grant_id)
+    return unless message
+    render json: { message:, field: 'grant_id' }, status: :unprocessable_content
+    yield
+  end
+
+  def grant_id_error(grant_id)
+    return I18n.t('courses.error.grant_ids_unavailable') unless GrantIdList.available?
+    return if GrantIdList.include?(grant_id)
+    I18n.t('courses.error.invalid_grant_id', grant_id:)
+  end
+
+  # The grant ID list holds only the numbers and dashes, so the G- prefix
+  # that grant IDs are usually written with is dropped.
+  def normalized_grant_id
+    course_params[:grant_id].to_s.strip.sub(/\Ag-\s*/i, '').presence
   end
 
   def ensure_passcode_set
@@ -421,12 +485,12 @@ class CoursesController < ApplicationController
     # Each entry in namespaces uses wiki domain and namespace
     # Eg.: for cookbook, its "en.wikibooks.org-namespace-102"
     @course.courses_wikis.each do |course_wiki|
-      wiki_domain = course_wiki.wiki.domain
+      # Match on the whole prefix, as wiki domains can contain hyphens (eg. cbk-zam)
+      key_prefix = "#{course_wiki.wiki.domain}-namespace-"
       course_wiki_namespaces = []
       namespaces.each do |ns|
-        ns_wiki_domain = ns.split('-', 2)[0]
-        next if ns_wiki_domain != wiki_domain
-        ns_id = ns.split('-', 3)[2].to_i
+        next unless ns.start_with?(key_prefix)
+        ns_id = ns.delete_prefix(key_prefix).to_i
         cw_ns = course_wiki.course_wiki_namespaces.find_or_create_by(namespace: ns_id)
         course_wiki_namespaces << cw_ns
       end
@@ -525,7 +589,8 @@ class CoursesController < ApplicationController
       .permit(:id, :title, :description, :school, :term, :slug, :subject,
               :expected_students, :start, :end, :submitted, :passcode,
               :timeline_start, :timeline_end, :day_exceptions, :weekdays,
-              :no_day_exceptions, :cloned_status, :type, :level, :private, :withdrawn)
+              :no_day_exceptions, :cloned_status, :type, :level, :private, :withdrawn,
+              :grant_id)
   end
 
   def update_params
@@ -538,6 +603,7 @@ class CoursesController < ApplicationController
     end
 
     course_attributes.delete(:passcode) if params[:course][:passcode] == '****'
+    course_attributes[:grant_id] = normalized_grant_id if course_attributes.key?(:grant_id)
 
     course_attributes
   end
@@ -556,6 +622,23 @@ class CoursesController < ApplicationController
     limit = params[:limit].to_i
     limit = DEFAULT_ARTICLES_LIMIT unless limit.positive?
     @limit = [limit, MAX_ARTICLES_LIMIT].min
+  end
+
+  # Cursor for paging through articles.json: only articles with an id greater
+  # than this are returned. A missing or invalid value means the first page.
+  # This replaced an after_id cursor on articles_courses.id; the new name means a
+  # client still sending that old cursor gets the first page again instead of
+  # skipping articles.
+  def set_after_article_id
+    after_article_id = params[:after_article_id].to_i
+    @after_article_id = after_article_id if after_article_id.positive?
+  end
+
+  # Optional filter for articles.json: only articles_courses that this user edited.
+  # A missing or invalid value means no filter.
+  def set_user_id
+    user_id = params[:user_id].to_i
+    @user_id = user_id if user_id.positive?
   end
 
   # If the user could make an edit to the course, this verifies that

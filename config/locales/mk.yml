@@ -22,6 +22,9 @@ mk:
   application:
     back: Назад
     cancel: Откажи
+    close: Затвори
+    next: Следно
+    skip_to_main_content: Прејди на главната содржина
     cookie_consent_acknowledge: Разбирам
     cookie_consent_see_more: Погледај уште.
     dashboard: Управувачница на Образовниот програм
@@ -186,7 +189,7 @@ mk:
     name: Назив
     category_name: Име на категоријата
     psid_name: PSID
-    template_name: Назив на предлошката
+    template_name: Име на предлошката
     remove: Отстрани
   courses:
     activity: Активност
@@ -521,7 +524,6 @@ mk:
     request_confirmation: Дали сте сигурни дека сакате да ја побарате оваа сметка?
     revision_characters_and_views: 'Додадени знаци: %{characters}, Посети: %{views}'
     revisions_doc: Број на уредувања на уредникот во изминатите 7 дена
-    references_doc: Број на наводи што се додадени или отстранети од овој уредник
     reviewers: Оценувач(и)
     reviewing: Оценување
     sandboxes: песочници

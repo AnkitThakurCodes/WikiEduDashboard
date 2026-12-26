@@ -35,18 +35,36 @@ describe TimesliceCleaner do
     travel_back
   end
 
-  describe '#delete_course_user_timeslices_for_deleted_course_users' do
+  describe '#delete_acuwt_for_deleted_course_users' do
     before do
-      create(:course_user_wiki_timeslice, course:, user_id: 1, wiki: enwiki)
-      create(:course_user_wiki_timeslice, course:, user_id: 2, wiki: enwiki)
-      create(:course_user_wiki_timeslice, course:, user_id: 3, wiki: enwiki)
+      create(:article_course_user_wiki_timeslice, course:, article_id: article1.id, user_id: 1,
+             wiki: enwiki, start: '2024-01-08'.to_datetime, end: '2024-01-09'.to_datetime)
+      create(:article_course_user_wiki_timeslice, course:, article_id: article1.id, user_id: 2,
+             wiki: enwiki, start: '2024-01-10'.to_datetime, end: '2024-01-11'.to_datetime)
+      create(:article_course_user_wiki_timeslice, course:, article_id: article2.id, user_id: 2,
+             wiki: wikidata, start: '2024-01-10'.to_datetime, end: '2024-01-11'.to_datetime)
     end
 
-    it 'deletes course user wiki timeslices for the given users properly' do
-      expect(course.course_user_wiki_timeslices.size).to eq(3)
+    it 'deletes article course user wiki timeslices for the given users' do
+      timeslice_cleaner.delete_acuwt_for_deleted_course_users([1])
 
-      timeslice_cleaner.delete_course_user_timeslices_for_deleted_course_users([1, 2])
-      expect(course.course_user_wiki_timeslices.size).to eq(1)
+      expect(ArticleCourseUserWikiTimeslice.where(course:).pluck(:user_id)).to eq([2, 2])
+    end
+
+    it 'touches the surviving timeslices of articles with deleted timeslices' do
+      travel 1.day
+      timeslice_cleaner.delete_acuwt_for_deleted_course_users([1])
+
+      timeslice = ArticleCourseUserWikiTimeslice.find_by(course:, article_id: article1.id)
+      expect(timeslice.updated_at).to be_within(1.second).of(Time.zone.now)
+    end
+
+    it 'does not touch timeslices of articles without deleted timeslices' do
+      travel 1.day
+      timeslice_cleaner.delete_acuwt_for_deleted_course_users([1])
+
+      timeslice = ArticleCourseUserWikiTimeslice.find_by(course:, article_id: article2.id)
+      expect(timeslice.updated_at).to be_within(1.second).of(1.day.ago)
     end
   end
 
@@ -115,17 +133,54 @@ describe TimesliceCleaner do
       expect(CourseUserWikiTimeslice.where(course:)).to be_empty
     end
 
-    it 'keeps only the ACT and ACUWT records of deleted articles' do
+    it 'keeps only the ACT records of deleted articles' do
       expect(ArticleCourseTimeslice.where(course:).pluck(:article_id))
         .to eq([deleted_article.id])
-      expect(ArticleCourseUserWikiTimeslice.where(course:).pluck(:article_id))
-        .to eq([deleted_article.id])
+      expect(ArticleCourseUserWikiTimeslice.where(course:)).to be_empty
     end
 
     it 'leaves other courses alone' do
       expect(CourseWikiTimeslice.where(course: other_course).count).to eq(1)
       expect(ArticleCourseTimeslice.where(course: other_course).count).to eq(2)
       expect(ArticleCourseUserWikiTimeslice.where(course: other_course).count).to eq(2)
+    end
+
+    context 'when the course uses ACUWT' do
+      let(:acuwt_course) do
+        create(:course, slug: 'Acuwt/Course_(Term)', flags: { use_acuwt: true })
+      end
+
+      before do
+        [article1, deleted_article].each do |article|
+          create(:article_course_user_wiki_timeslice, course: acuwt_course, wiki: enwiki,
+                 article:, user_id: 1)
+        end
+        create(:article_course_timeslice, course: acuwt_course, article: deleted_article)
+        described_class.new(acuwt_course).delete_timeslices_for_purge
+      end
+
+      it 'keeps only the ACUWT records of deleted articles' do
+        expect(ArticleCourseUserWikiTimeslice.where(course: acuwt_course).pluck(:article_id))
+          .to eq([deleted_article.id])
+        expect(ArticleCourseTimeslice.where(course: acuwt_course)).to be_empty
+      end
+    end
+
+    context 'when the course uses ACUWT and has no ACT records' do
+      let(:acuwt_course) do
+        create(:course, slug: 'Acuwt/Course_(Term)', flags: { use_acuwt: true })
+      end
+
+      before do
+        create(:article_course_user_wiki_timeslice, course: acuwt_course, wiki: enwiki,
+               article: deleted_article, user_id: 1)
+        described_class.new(acuwt_course).delete_timeslices_for_purge
+      end
+
+      it 'still finds the deleted articles through ACUWT' do
+        expect(ArticleCourseUserWikiTimeslice.where(course: acuwt_course).pluck(:article_id))
+          .to eq([deleted_article.id])
+      end
     end
   end
 
@@ -288,17 +343,44 @@ describe TimesliceCleaner do
              wiki: enwiki, start: '2024-01-10'.to_datetime, end: '2024-01-11'.to_datetime)
       create(:article_course_user_wiki_timeslice, course:, article_id: article1.id, user_id: 1,
              wiki: enwiki, start: '2024-01-11'.to_datetime, end: '2024-01-12'.to_datetime)
+      create(:article_course_user_wiki_timeslice, course:, article_id: article2.id, user_id: 1,
+             wiki: wikidata, start: '2024-01-11'.to_datetime, end: '2024-01-12'.to_datetime)
     end
 
     it 'deletes article course user wiki timeslices for dates prior to start date properly' do
-      expect(ArticleCourseUserWikiTimeslice.where(course:).size).to eq(3)
+      expect(ArticleCourseUserWikiTimeslice.where(course:).size).to eq(4)
 
       # Update course start date
       course.update(start: '2024-01-10'.to_datetime)
       timeslice_cleaner.delete_article_course_user_wiki_timeslices_prior_to_start_date
 
       # Article course user wiki timeslices prior to the new start date were deleted
-      expect(ArticleCourseUserWikiTimeslice.where(course:).size).to eq(2)
+      expect(ArticleCourseUserWikiTimeslice.where(course:).size).to eq(3)
+    end
+
+    it 'touches the surviving timeslices of articles with deleted timeslices' do
+      course.update(start: '2024-01-10'.to_datetime)
+      travel 1.day
+      timeslice_cleaner.delete_article_course_user_wiki_timeslices_prior_to_start_date
+
+      ArticleCourseUserWikiTimeslice.where(course:, article_id: article1.id).find_each do |t|
+        expect(t.updated_at).to be_within(1.second).of(Time.zone.now)
+      end
+    end
+
+    it 'does not touch timeslices of articles without deleted timeslices' do
+      course.update(start: '2024-01-10'.to_datetime)
+      travel 1.day
+      timeslice_cleaner.delete_article_course_user_wiki_timeslices_prior_to_start_date
+
+      timeslice = ArticleCourseUserWikiTimeslice.find_by(course:, article_id: article2.id)
+      expect(timeslice.updated_at).to be_within(1.second).of(1.day.ago)
+    end
+
+    it 'returns the ids of articles with deleted timeslices' do
+      course.update(start: '2024-01-10'.to_datetime)
+      expect(timeslice_cleaner.delete_article_course_user_wiki_timeslices_prior_to_start_date)
+        .to eq([article1.id])
     end
   end
 
@@ -322,6 +404,12 @@ describe TimesliceCleaner do
       # Article course user wiki timeslices after the new end date were deleted
       expect(ArticleCourseUserWikiTimeslice.where(course:).size).to eq(2)
     end
+
+    it 'returns the ids of articles with deleted timeslices' do
+      course.update(end: '2024-04-10'.to_datetime)
+      expect(timeslice_cleaner.delete_article_course_user_wiki_timeslices_after_end_date)
+        .to eq([article1.id])
+    end
   end
 
   describe '#delete_article_course_user_wiki_timeslices_after_date' do
@@ -341,6 +429,24 @@ describe TimesliceCleaner do
       timeslice_cleaner.delete_article_course_user_wiki_timeslices_after_date([enwiki], date)
 
       expect(ArticleCourseUserWikiTimeslice.where(course:).size).to eq(2)
+    end
+
+    it 'touches the surviving timeslices of articles with deleted timeslices' do
+      travel 1.day
+      date = '2024-04-11'.to_datetime - 1.second
+      timeslice_cleaner.delete_article_course_user_wiki_timeslices_after_date([enwiki], date)
+
+      timeslice = ArticleCourseUserWikiTimeslice.find_by(course:, article_id: article1.id)
+      expect(timeslice.updated_at).to be_within(1.second).of(Time.zone.now)
+    end
+
+    it 'does not touch timeslices of articles without deleted timeslices' do
+      travel 1.day
+      date = '2024-04-11'.to_datetime - 1.second
+      timeslice_cleaner.delete_article_course_user_wiki_timeslices_after_date([enwiki], date)
+
+      timeslice = ArticleCourseUserWikiTimeslice.find_by(course:, article_id: article2.id)
+      expect(timeslice.updated_at).to be_within(1.second).of(1.day.ago)
     end
   end
 
@@ -382,81 +488,6 @@ describe TimesliceCleaner do
       course.reload
 
       expect(course.course_user_wiki_timeslices.size).to eq(2)
-    end
-  end
-
-  describe '#delete_article_course_timeslices_after_date' do
-    before do
-      create(:article_course_timeslice, course:, article: article1,
-              start: '2024-01-08'.to_datetime, end: '2024-01-09'.to_datetime)
-      create(:article_course_timeslice, course:, article: article1,
-              start: '2024-04-11'.to_datetime, end: '2024-04-12'.to_datetime)
-      create(:article_course_timeslice, course:, article: article2,
-              start: '2024-04-11'.to_datetime, end: '2024-04-12'.to_datetime)
-    end
-
-    it 'deletes article course timeslices for dates after the end date properly' do
-      expect(course.article_course_timeslices.size).to eq(3)
-
-      date = '2024-04-11'.to_datetime - 1.second
-      timeslice_cleaner.delete_article_course_timeslices_after_date([enwiki], date)
-      course.reload
-
-      expect(course.article_course_timeslices.size).to eq(2)
-    end
-  end
-
-  describe '#reset_timeslices_that_need_update_from_article_timeslices' do
-    let(:timeslice_ids) { [] }
-    let(:timeslices) { ArticleCourseTimeslice.where(id: timeslice_ids) }
-
-    before do
-      timeslice_manager.create_timeslices_for_new_course_wiki_records([wikidata,
-                                                                       enwiki])
-      create(:course_user_wiki_timeslice, course:, user_id: 1, wiki: enwiki,
-              start: '2024-01-08'.to_datetime, end: '2024-01-09'.to_datetime)
-      create(:course_user_wiki_timeslice, course:, user_id: 1, wiki: enwiki,
-              start: '2024-04-10'.to_datetime, end: '2024-04-11'.to_datetime)
-      create(:course_user_wiki_timeslice, course:, user_id: 1, wiki: wikidata,
-              start: '2024-04-11'.to_datetime, end: '2024-04-12'.to_datetime)
-      timeslice_ids << create(:article_course_timeslice, course:, article: article1,
-             start: '2024-01-08'.to_datetime, end: '2024-01-09'.to_datetime).id
-      timeslice_ids << create(:article_course_timeslice, course:, article: article1,
-             start: '2024-04-10'.to_datetime, end: '2024-04-11'.to_datetime).id
-      create(:article_course_timeslice, course:, article: article3,
-             start: '2024-04-11'.to_datetime, end: '2024-04-12'.to_datetime)
-    end
-
-    it 'resets timeslices softly properly for unknown wiki' do
-      timeslice_cleaner.reset_timeslices_that_need_update_from_article_timeslices(timeslices,
-                                                                                  soft: true)
-      expect(course.article_course_timeslices.count).to eq(3)
-      expect(course.course_wiki_timeslices.where(needs_update: true).count).to eq(2)
-      expect(course.course_user_wiki_timeslices.count).to eq(1)
-    end
-
-    it 'resets timeslices hardly properly for unknown wiki' do
-      timeslice_cleaner.reset_timeslices_that_need_update_from_article_timeslices(timeslices)
-      expect(course.article_course_timeslices.count).to eq(1)
-      expect(course.course_wiki_timeslices.where(needs_update: true).count).to eq(2)
-      expect(course.course_user_wiki_timeslices.count).to eq(1)
-    end
-
-    it 'resets timeslices softly properly for known wiki' do
-      timeslice_cleaner.reset_timeslices_that_need_update_from_article_timeslices(timeslices,
-                                                                                  wiki: enwiki,
-                                                                                  soft: true)
-      expect(course.article_course_timeslices.count).to eq(3)
-      expect(course.course_wiki_timeslices.where(needs_update: true).count).to eq(2)
-      expect(course.course_user_wiki_timeslices.count).to eq(1)
-    end
-
-    it 'resets timeslices hardly properly for known wiki' do
-      timeslice_cleaner.reset_timeslices_that_need_update_from_article_timeslices(timeslices,
-                                                                                  wiki: enwiki)
-      expect(course.article_course_timeslices.count).to eq(1)
-      expect(course.course_wiki_timeslices.where(needs_update: true).count).to eq(2)
-      expect(course.course_user_wiki_timeslices.count).to eq(1)
     end
   end
 

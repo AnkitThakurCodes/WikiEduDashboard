@@ -4,7 +4,7 @@ import PropTypes from 'prop-types';
 import OverviewStatsTab from './OverviewStats/overview_stats_tab';
 import OverviewStatsContent from './OverviewStats/overview_stats_content';
 
-import { wikiNamespaceLabel } from '../../utils/wiki_utils';
+import { parseWikiNamespaceKey, wikiNamespaceLabel } from '../../utils/wiki_utils';
 
 
 const OverviewStatsTabs = ({ course, statistics }) => {
@@ -23,12 +23,9 @@ const OverviewStatsTabs = ({ course, statistics }) => {
 
   let index = 0;
   Object.keys(statistics).sort().forEach((wiki_ns_key) => {
-    let statsTitle;
-    if (wiki_ns_key.includes('namespace')) {
-      const wiki = wiki_ns_key.split('-')[0];
-      const namespace = wiki_ns_key.split('-')[2];
-      statsTitle = wikiNamespaceLabel(wiki, namespace);
-    } else { statsTitle = wiki_ns_key; }
+    // Keys without a namespace part (eg. 'www.wikidata.org') are used as the title
+    const { wiki, namespace } = parseWikiNamespaceKey(wiki_ns_key);
+    const statsTitle = wikiNamespaceLabel(wiki, namespace);
     const statsData = statistics[wiki_ns_key];
 
     if (wiki_ns_key === 'www.wikidata.org') {
@@ -50,10 +47,17 @@ const OverviewStatsTabs = ({ course, statistics }) => {
     index += 1;
   });
 
-  const selectedTab = statsList[currentTabId] || statsList[0];
+  const selectedIndex = statsList[currentTabId] ? currentTabId : 0;
+  const selectedTab = statsList[selectedIndex];
   if (!selectedTab) return null;
 
-  const content = <OverviewStatsContent course={course} content={selectedTab} />;
+  const content = (
+    <OverviewStatsContent
+      course={course}
+      content={selectedTab}
+      isInitialTab={selectedIndex === 0}
+    />
+  );
   // Hide tabs container if there is only one tab
   const tabsClass = `tabs-container${(tabsList.length === 1) ? ' hide' : ''}`;
 

@@ -266,19 +266,42 @@ class AiEditAlert < Alert
       :user_talk
     when /^Template talk:/
       :template_talk
-    when /^[^:]+$/ # match titles without ':'
-      :mainspace
     else
-      :unknown
+      namespaced_title? ? :unknown : :mainspace
     end
+  end
+
+  # Namespace names and aliases on English Wikipedia, the only wiki that gets
+  # AI alerts. A title that contains a colon is in mainspace unless the text
+  # before the first colon is one of these, e.g. "Star Wars: A New Hope".
+  EN_WIKI_NAMESPACES = [
+    'Talk', 'User', 'User talk', 'Wikipedia', 'Wikipedia talk', 'WP', 'WT',
+    'Project', 'Project talk', 'File', 'File talk', 'Image', 'Image talk',
+    'MediaWiki', 'MediaWiki talk', 'Template', 'Template talk', 'Help', 'Help talk',
+    'Category', 'Category talk', 'Portal', 'Portal talk', 'Draft', 'Draft talk',
+    'TimedText', 'TimedText talk', 'Module', 'Module talk', 'Event', 'Event talk',
+    'Special', 'Media'
+  ].to_set.freeze
+
+  def namespaced_title?
+    return false unless article_title&.include?(':')
+
+    EN_WIKI_NAMESPACES.include?(article_title.split(':', 2).first.tr('_', ' ').strip)
   end
 
   # This will only work for mainspace, and might exclude
   # revisions that happened after the alert but during the same timeslice.
   def characters_added_after_alert
-    @chars_added_after ||= ArticleCourseTimeslice.where(course_id:, article_id:)
-                                                 .where('start > ?', created_at)
-                                                 .sum(:character_sum)
+    @chars_added_after ||= timeslices_after_alert.sum(:character_sum)
+  end
+
+  # Like characters_added_after_alert, but only counts the alerted user's additions.
+  def characters_added_by_user_after_alert
+    @chars_added_by_user_after ||= timeslices_after_alert.where(user_id:).sum(:character_sum)
+  end
+
+  def timeslices_after_alert
+    ArticleCourseUserWikiTimeslice.where(course_id:, article_id:).where('start > ?', created_at)
   end
 
   def to_partial_path

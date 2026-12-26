@@ -13,7 +13,7 @@ describe UpdateCourseWikiTimeslices do
     let(:wikidata) { Wiki.get_or_create(language: nil, project: 'wikidata') }
     let(:updater) { described_class.new(course, UpdateDebugger.new(course)) }
     let(:subject) { updater.run(all_time: false) }
-    let(:flags) { nil }
+    let(:flags) { { use_acuwt: true } }
     let(:user) { create(:user, username: 'Ragesoss') }
 
     before do
@@ -32,7 +32,9 @@ describe UpdateCourseWikiTimeslices do
     context 'when debugging is not enabled' do
       it 'posts no Sentry logs' do
         expect(Sentry).not_to receive(:capture_message)
-        processed, reprocessed, reaggregated = subject
+        processed, reprocessed, reaggregated = VCR.use_cassette('course_wiki_timeslices_update') do
+          subject
+        end
         expect(processed).to eq(14)
         expect(reprocessed).to eq(0)
         expect(reaggregated).to eq(0)
@@ -40,7 +42,7 @@ describe UpdateCourseWikiTimeslices do
     end
 
     context 'when :debug_updates flag is set' do
-      let(:flags) { { debug_updates: true } }
+      let(:flags) { { use_acuwt: true, debug_updates: true } }
 
       def captured_update_steps
         messages = []
@@ -63,12 +65,6 @@ describe UpdateCourseWikiTimeslices do
         steps = captured_update_steps
         expect(steps).to include("timeslices_processed_#{enwiki.id}")
         expect(steps).to include("timeslices_processed_#{wikidata.id}")
-      end
-
-      it 'does not log the ACUWT-specific stages when use_acuwt? is not set' do
-        steps = captured_update_steps
-        expect(steps).not_to(include(a_string_matching(/acuwt_timeslices_reprocessed_/)))
-        expect(steps).not_to(include(a_string_matching(/timeslices_reaggregated_/)))
       end
     end
 
@@ -97,6 +93,23 @@ describe UpdateCourseWikiTimeslices do
                                         :character_sum, :last_mw_rev_datetime)
         expect(after_rate_limit).to eq(imported)
         expect(course.course_wiki_timeslices.where(needs_update: true)).to exist
+      end
+
+      # A server error or timeout used to come back as "no revisions": the
+      # timeslice was recorded as empty and later updates started past it.
+      it 'flags the timeslice for retry when Replica fails with a server error' do
+        allow_any_instance_of(Replica).to receive(:sleep)
+        allow(Sentry).to receive(:capture_exception)
+        stub_request(:get, /revisions\.php.*start=20181124/).to_return(status: 500, body: '')
+
+        VCR.use_cassette 'course_wiki_timeslices_update' do
+          expect { subject }.to raise_error(Replica::RequestFailedError)
+        end
+
+        failed_day = course.course_wiki_timeslices.where(start: '2018-11-24', needs_update: true)
+        expect(failed_day).to exist
+        ingestion_start = TimesliceManager.new(course).get_ingestion_start_time_for_wiki(enwiki)
+        expect(ingestion_start.to_date).to eq(Date.new(2018, 11, 24))
       end
 
       it 'updates article course timeslices caches' do
@@ -181,8 +194,8 @@ describe UpdateCourseWikiTimeslices do
 
       it 'rolls back the updates if something goes wrong' do
         allow(Sentry).to receive(:capture_message)
-        # Stub out update_course_wiki_timeslices to raise an error
-        allow(CourseWikiTimeslice).to receive(:update_course_wiki_timeslices)
+        # Stub out update_from_acuwt to raise an error
+        allow(CourseWikiTimeslice).to receive(:update_from_acuwt)
           .and_raise(StandardError, 'Simulated failure')
 
         VCR.use_cassette 'course_wiki_timeslices_update' do
@@ -231,7 +244,7 @@ describe UpdateCourseWikiTimeslices do
         allow(Sentry).to receive(:capture_message)
         fake_response = double('response', code: '429', body: 'rate limited') # rubocop:disable RSpec/VerifiedDoubles
         allow(fake_response).to receive(:[]).with('Retry-After').and_return(nil)
-        allow(CourseWikiTimeslice).to receive(:update_course_wiki_timeslices)
+        allow(CourseWikiTimeslice).to receive(:update_from_acuwt)
           .and_raise(Replica::RateLimitedError.new(fake_response))
 
         expect do
@@ -263,7 +276,7 @@ describe UpdateCourseWikiTimeslices do
         # triggers a split; raise only for it, so enwiki's timeslices
         # process normally first and the split is already in place by the
         # time the rate limit hits.
-        allow(CourseWikiTimeslice).to receive(:update_course_wiki_timeslices)
+        allow(CourseWikiTimeslice).to receive(:update_from_acuwt)
           .and_wrap_original do |original, *args|
           raise Replica::RateLimitedError.new(fake_response) if args[1] == wikidata
 
@@ -451,7 +464,7 @@ describe UpdateCourseWikiTimeslices do
       end
 
       it 'does not fail' do
-        subject
+        VCR.use_cassette('course_wiki_timeslices_update') { subject }
         expect(course.course_wiki_timeslices.count).to eq(14)
       end
     end
@@ -484,11 +497,10 @@ describe UpdateCourseWikiTimeslices do
       end
     end
 
-    context 'when use_acuwt? flag is set' do
+    context 'when the revisions are stubbed' do
       let(:article_id) { 12345 }
 
       before do
-        course.add_flag(key: :use_acuwt)
         allow_any_instance_of(CourseRevisionUpdater)
           .to receive(:fetch_revisions_for_course_wiki) do |_instance, wiki, ts_start, ts_end|
             if wiki == enwiki
@@ -501,7 +513,6 @@ describe UpdateCourseWikiTimeslices do
         allow_any_instance_of(CourseRevisionUpdater).to receive(:fetch_scores_for_revisions)
         allow_any_instance_of(SplitTimeslice).to receive(:maybe_split).and_return([false, nil])
         allow(RevisionScanner).to receive(:schedule_revision_checks)
-        allow(CourseWikiTimeslice).to receive(:update_course_wiki_timeslices)
         allow(ArticleCourseTimeslice).to receive(:bulk_update_from_acuwt)
         allow(CourseUserWikiTimeslice).to receive(:update_from_acuwt)
       end
@@ -514,17 +525,7 @@ describe UpdateCourseWikiTimeslices do
 
       it 'calls CourseUserWikiTimeslice.update_from_acuwt for users in revised timeslices' do
         expect(CourseUserWikiTimeslice).to receive(:update_from_acuwt)
-          .with(course, user.id, enwiki, anything, anything).at_least(:once)
-        subject
-      end
-
-      it 'does not call the legacy article_course_timeslices updater' do
-        expect(ArticleCourseTimeslice).not_to receive(:update_article_course_timeslices)
-        subject
-      end
-
-      it 'does not call the legacy course_user_wiki_timeslices updater' do
-        expect(CourseUserWikiTimeslice).not_to receive(:update_course_user_wiki_timeslices)
+          .with(course, [user.id], enwiki, anything, anything).at_least(:once)
         subject
       end
 
@@ -579,7 +580,8 @@ describe UpdateCourseWikiTimeslices do
     # weeks behind the end of the scan range, so the range exceeds
     # GAP_PRECHECK_THRESHOLD and the wide-window precheck kicks in.
     let(:course) do
-      create(:basic_course, start: '2018-10-01 00:00:00', end: '2018-11-30 23:55:00')
+      create(:basic_course, start: '2018-10-01 00:00:00', end: '2018-11-30 23:55:00',
+                            flags: { use_acuwt: true })
     end
     let(:enwiki) { Wiki.get_or_create(language: 'en', project: 'wikipedia') }
     let(:updater) { described_class.new(course, UpdateDebugger.new(course)) }
@@ -693,7 +695,7 @@ describe UpdateCourseWikiTimeslices do
     let(:start) { '2025-08-26 17:00:00'.to_datetime }
     let(:end_date) { '2025-08-27 17:00:00'.to_datetime }
     # Use basic_course to not override dates
-    let(:course) { create(:basic_course, start:, end: end_date) }
+    let(:course) { create(:basic_course, start:, end: end_date, flags: { use_acuwt: true }) }
     let(:wiki) { Wiki.get_or_create(language: nil, project: 'wikidata') }
     let(:enwiki) { Wiki.get_or_create(language: 'en', project: 'wikipedia') }
     let(:updater) { described_class.new(course, UpdateDebugger.new(course)) }

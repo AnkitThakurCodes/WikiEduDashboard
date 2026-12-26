@@ -47,6 +47,7 @@
 #  private               :boolean          default(FALSE)
 #  withdrawn             :boolean          default(FALSE)
 #  references_count      :integer          default(0)
+#  grant_id              :string(255)
 #
 
 require_dependency "#{Rails.root}/lib/course_cache_manager"
@@ -82,7 +83,11 @@ class Course < ApplicationRecord
            foreign_key: 'project_id',
            dependent: :destroy
   has_one :course_stat, class_name: 'CourseStat', dependent: :destroy
+  # Not destroyed with the course: see #retire_confidential_course_detail.
+  has_one :confidential_course_detail, dependent: nil
   has_many :retention_stats, dependent: :destroy
+  has_one :course_application_form, dependent: :destroy
+  has_many :course_applications, dependent: :destroy
 
   #########################
   # Activity by the users #
@@ -128,7 +133,7 @@ class Course < ApplicationRecord
 
   has_many :sandboxes, lambda {
     distinct.sandbox
-  }, source: :article, through: :article_course_timeslices
+  }, source: :article, through: :article_course_user_wiki_timeslices
 
   serialize :flags, type: Hash
 
@@ -295,6 +300,7 @@ class Course < ApplicationRecord
   before_save :check_course_times
   before_save :set_needs_update_for_timeslice
   after_create :ensure_home_wiki_in_courses_wikis
+  before_destroy :retire_confidential_course_detail
 
   ####################
   # Instance methods #
@@ -314,6 +320,22 @@ class Course < ApplicationRecord
   # Overridden for some course types
   def passcode_required?
     true
+  end
+
+  # Privacy mode: `title` and `school` hold obfuscated stand-ins and the real
+  # values live in the admin-only ConfidentialCourseDetail. Derived from the
+  # record rather than stored as a column of its own, so the two cannot drift
+  # apart. Distinct from `private`, which hides the course from non-participants.
+  def confidential?
+    confidential_course_detail.present?
+  end
+
+  # Privacy-mode numbers are allocated one past the highest in use, so deleting
+  # the record would hand this course's number — and its on-wiki page title — to
+  # the next privacy-mode course. The record stays behind with the real values
+  # cleared, holding the number.
+  def retire_confidential_course_detail
+    confidential_course_detail&.update!(real_title: nil, real_school: nil)
   end
 
   def approved?
@@ -386,10 +408,12 @@ class Course < ApplicationRecord
       assigned_article_page_ids(wiki).include?(mw_page_id)
   end
 
-  # Returns article course timeslices for scoped articles only.
+  # Returns the article timeslices for scoped articles only: ACUWT records for ACUWT
+  # courses, ACT records otherwise.
   def scoped_article_timeslices
-    return article_course_timeslices unless only_scoped_articles_course?
-    article_course_timeslices.where(article_id: scoped_article_ids)
+    timeslices = use_acuwt? ? article_course_user_wiki_timeslices : article_course_timeslices
+    return timeslices unless only_scoped_articles_course?
+    timeslices.where(article_id: scoped_article_ids)
   end
 
   # A Set rather than a uniq'd Array because scoped_article? looks a title up once per
@@ -432,9 +456,7 @@ class Course < ApplicationRecord
   # Retrieve articles based on the existing article course user wiki timeslices.
   # This includes both tracked and untracked articles, such as those that
   # don't belong to a tracked namespace.
-  # For non-ACUWT courses, it falls back to the legacy ACT-based query.
   def articles_from_timeslices(wiki_id)
-    return articles_from_timeslices_legacy(wiki_id) unless use_acuwt?
     Article.joins(:article_course_user_wiki_timeslices)
            .where(article_course_user_wiki_timeslices: { course_id: id, wiki_id: })
            .distinct
@@ -704,6 +726,14 @@ class Course < ApplicationRecord
     false
   end
 
+  # Whether the course may be bound to an LMS course (the Canvas integration).
+  # Overridden for FellowsCohort: the integration and its security assessment
+  # (docs/hecvat.md) are for the Student Program, and Scholars & Scientists
+  # courses stay outside that scope.
+  def lms_integration_allowed?
+    true
+  end
+
   # Overridden for some course types
   def cloneable?
     !tag?('no_clone')
@@ -742,6 +772,12 @@ class Course < ApplicationRecord
   # Overridden for some course types
   def training_library_slug
     'students'
+  end
+
+  # Whether the course can take Scholars & Scientists applications (a
+  # CourseApplicationForm). Overridden for FellowsCohort.
+  def applications_allowed?
+    false
   end
 
   def account_requests_enabled?
@@ -859,10 +895,21 @@ class Course < ApplicationRecord
   # We need to do this now because we might not be able to identify a change
   # in the start date after.
   def set_needs_update_for_timeslice
+    return if new_record?
+    return unless start_changed? || end_changed?
+    # A date change on a legacy course would trigger a partial update, so it
+    # moves to ACUWT with a full update instead.
+    return move_to_acuwt_with_full_update unless use_acuwt?
+
     wikis.each do |wiki|
       update_timeslice_if_exists(wiki, start) if start_changed?
       update_timeslice_if_exists(wiki, self.end) if end_changed?
     end
+  end
+
+  def move_to_acuwt_with_full_update
+    flags[:use_acuwt] = true
+    self.needs_update = true
   end
 
   def update_timeslice_if_exists(wiki, date)

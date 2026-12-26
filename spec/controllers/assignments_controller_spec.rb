@@ -69,8 +69,29 @@ describe AssignmentsController, type: :request do
                            flags: { available_article: true })
       end
 
+      let(:unclaim_params) do
+        { id: assignment.id, course_slug: course.slug, assignment_id: assignment.id,
+          user_id: user.id, format: :json }
+      end
+
       before do
         create(:courses_user, course:, user:)
+        allow_any_instance_of(WikiCourseEdits).to receive(:remove_assignment)
+        allow_any_instance_of(WikiCourseEdits).to receive(:update_assignments)
+        allow_any_instance_of(WikiCourseEdits).to receive(:update_course)
+      end
+
+      it 'removes the student from the talk page before unassigning them' do
+        expect_any_instance_of(WikiCourseEdits).to receive(:remove_assignment) do |_, assignment:|
+          expect(assignment.user_id).to eq(user.id)
+        end
+        delete "/assignments/#{assignment.id}", params: unclaim_params
+      end
+
+      it 'syncs the course page and assignment talk pages on the wiki' do
+        expect_any_instance_of(WikiCourseEdits).to receive(:update_assignments)
+        expect_any_instance_of(WikiCourseEdits).to receive(:update_course)
+        delete "/assignments/#{assignment.id}", params: unclaim_params
       end
 
       context 'when the assignment_id is provided' do
@@ -85,6 +106,10 @@ describe AssignmentsController, type: :request do
 
         it 'unclaims the assignment' do
           expect(assignment.reload.user_id).to be_nil
+        end
+
+        it 'clears the sandbox url of the user who unclaimed it' do
+          expect(assignment.reload.sandbox_url).to be_nil
         end
       end
 
@@ -505,13 +530,32 @@ describe AssignmentsController, type: :request do
       { course_id: course.id, id: assignment.id, user_id: user.id, format: :json }
     end
 
+    before do
+      allow_any_instance_of(WikiCourseEdits).to receive(:update_assignments)
+      allow_any_instance_of(WikiCourseEdits).to receive(:update_course)
+    end
+
     context 'when the claim succeeds' do
       before { create(:courses_user, course:, user:) }
+
+      it 'syncs the course page and assignment talk pages on the wiki' do
+        expect_any_instance_of(WikiCourseEdits).to receive(:update_assignments)
+        expect_any_instance_of(WikiCourseEdits).to receive(:update_course)
+        put "/assignments/#{assignment.id}/claim", params: request_params
+      end
 
       it 'renders a 200 and the assignment belongs to the user' do
         put "/assignments/#{assignment.id}/claim", params: request_params
         expect(response.status).to eq(200)
         expect(assignment.reload.user_id).to eq(user.id)
+      end
+
+      it 'gives the claiming user their own sandbox url' do
+        # An earlier claimant's sandbox url, left behind by an unclaim
+        assignment.update_column(:sandbox_url,
+                                 assignment.default_sandbox_url('Earlier_claimant'))
+        put "/assignments/#{assignment.id}/claim", params: request_params
+        expect(assignment.reload.sandbox_url).to eq(assignment.default_sandbox_url(user.username))
       end
     end
 

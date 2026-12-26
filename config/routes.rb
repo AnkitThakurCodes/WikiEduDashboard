@@ -248,6 +248,33 @@ Rails.application.routes.draw do
         constraints: { slug: /.*/ }
     get 'courses/:slug/assignment_progress.csv' => 'courses/assignment_progress#csv',
         constraints: { slug: /.*/ }
+    # Admin-only Scholars & Scientists application form settings, declared
+    # before the courses#show catch-all. See CourseApplicationFormsController.
+    get 'courses/:slug/application_form' => 'course_application_forms#edit',
+        constraints: { slug: /.*/ }
+    patch 'courses/:slug/application_form' => 'course_application_forms#update',
+          constraints: { slug: /.*/ }
+    # Scholars & Scientists applications. GET /courses/<slug>/apply is the
+    # course page itself (the courses#show catch-all), where an application
+    # card sits at the top; the form is its own page. See
+    # CourseApplicationsController.
+    get 'courses/:slug/apply/form' => 'course_applications#show',
+        constraints: { slug: /.*/ }
+    post 'courses/:slug/apply' => 'course_applications#create',
+         constraints: { slug: /.*/ }
+    # Admin-only review of a course's applications. See CourseApplicationReviewsController.
+    get 'courses/:slug/applications' => 'course_application_reviews#index',
+        constraints: { slug: /.*/ }
+    get 'courses/:slug/applications/:id' => 'course_application_reviews#show',
+        constraints: { slug: /.*/, id: /\d+/ }
+    patch 'courses/:slug/applications/:id' => 'course_application_reviews#update',
+          constraints: { slug: /.*/, id: /\d+/ }
+    delete 'courses/:slug/applications/:id' => 'course_application_reviews#destroy',
+           constraints: { slug: /.*/, id: /\d+/ }
+    post 'courses/:slug/applications/:id/accept' => 'course_application_reviews#accept',
+         constraints: { slug: /.*/, id: /\d+/ }
+    post 'courses/:slug/applications/:id/decline' => 'course_application_reviews#decline',
+         constraints: { slug: /.*/, id: /\d+/ }
     # The unlisted LTI 1.1 credentials page, declared before the courses#show
     # catch-all so it wins. Nothing in the interface links to it; Wiki
     # Education shares the URL with beta instructors who need the 1.1 path.
@@ -301,6 +328,12 @@ Rails.application.routes.draw do
   # Course Notes
   resources :admin_course_notes, only: [:show, :create, :update, :destroy],
                                  constraints: { id: /\d+/ }
+
+  # The real title and institution of a privacy-mode course. Admin-only.
+  get 'confidential_course_details/:course_id' => 'confidential_course_details#show',
+      constraints: { course_id: /\d+/ }
+  put 'confidential_course_details/:course_id' => 'confidential_course_details#update',
+      constraints: { course_id: /\d+/ }
 
   # Categories
   post 'categories' => 'categories#add_categories'
@@ -409,7 +442,7 @@ Rails.application.routes.draw do
   get 'campaigns/:slug/refresh' => 'campaigns#refresh_stats'
 
   # Courses by tag
-  resources :tagged_courses, param: :tag, only: [] do
+  resources :tagged_courses, param: :tag, only: [:index] do
     member do
       get 'programs'
       get 'articles'
@@ -567,6 +600,8 @@ Rails.application.routes.draw do
   put '/survey_notification' => 'survey_notifications#update'
   post '/survey_notification/create' => 'survey_assignments#create_notifications', as: 'create_notifications'
   post '/survey_notification/send' => 'survey_assignments#send_notifications', as: 'send_notifications'
+  post '/survey/start' => 'survey_sessions#start'
+  put '/survey/complete' => 'survey_sessions#complete'
   get '/survey/responses' => 'survey_responses#index'
   delete '/survey/responses/:id/delete' => 'survey_responses#delete'
 
@@ -623,6 +658,7 @@ Rails.application.routes.draw do
   end
 
   resources :admin, only: [:index]
+  get 'admin/health' => 'process_health#index', as: :process_health
   resources :alerts_list, only: [:index, :show]
   resources :revision_ai_scores_stats, only: [:index]
 
@@ -640,14 +676,24 @@ Rails.application.routes.draw do
 
   # AI detector comparison data (public, Wiki Ed only)
   get 'detector_comparison' => 'detector_comparison#index'
+  get 'detector_comparison/editions/:edition' => 'detector_comparison#index',
+      constraints: { edition: /\d{4}-\d{2}/ }
   get 'detector_comparison/topics' => 'detector_comparison#topics'
   get 'detector_comparison/known_human' => 'detector_comparison#known_human'
+  get 'detector_comparison/short_texts' => 'detector_comparison#short_texts'
   get 'detector_comparison/units/:id' => 'detector_comparison#unit'
   get 'detector_comparison/topics/:topic' => 'detector_comparison#topic'
 
   # AI tools for admins
+  resources :article_audits, only: %i[index show create] do
+    post :rerun_check, on: :member
+    put :finding_feedback, on: :member
+    get :feedback, on: :collection
+  end
+
   get 'ai_tools' => 'ai_tools#show'
   post 'ai_tools/compare_ai_detectors' => 'ai_tools#compare_ai_detectors'
+  resources :hallucination_checks, only: %i[create show], path: 'ai_tools/hallucination_checks'
 
   namespace :mass_email do
     get 'term_recap' => 'term_recap#index'
@@ -682,6 +728,7 @@ Rails.application.routes.draw do
   get '/private_information' => 'about_this_site#private_information'
   get '/accessibility' => 'about_this_site#accessibility'
   get '/hecvat' => 'about_this_site#hecvat'
+  get '/metrics' => 'about_this_site#metrics'
   get '/styleguide' => 'styleguide#index'
 
   get '/status' => 'system_status#index'

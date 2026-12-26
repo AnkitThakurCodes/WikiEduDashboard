@@ -33,6 +33,13 @@ class CourseCacheManager
     @course.save
   end
 
+  # Recalculates only the view sum, for when average views are fetched after
+  # the rest of the course caches were updated.
+  def update_view_sum
+    update_view_sum_based_on_first_revision
+    @course.save
+  end
+
   private
 
   ##################
@@ -108,6 +115,6 @@ class CourseCacheManager
   ############
 
   def past_training_cutoff?
-    @course.start > CourseTrainingProgressManager::TRAINING_BOOLEAN_CUTOFF_DATE
+    CourseTrainingProgressManager.dashboard_training?(@course)
   end
 end

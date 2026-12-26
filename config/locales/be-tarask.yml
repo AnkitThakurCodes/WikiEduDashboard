@@ -494,6 +494,7 @@ be-tarask:
       buttons:
         configure_site_notice:
           enable_button: Увамкнуць
+          disable_button: Вымыкнуць
     categories:
       featured_campaigns: Абраныя кампаніі
     disallowed_users:
@@ -516,7 +517,6 @@ be-tarask:
     revisions_doc: Ацэначная колькасьць рэдагаваньняў, зробленых гэтым рэдактарам
       у апошнія 7 дзён, заснаваная на сярэднядзённай колькасьці рэдагаваньняў за мінулы
       пэрыяд.
-    references_doc: Лік крыніцаў, дададзеных ці выдаленых гэтым рэдактарам
     reviewers: Рэцэнзэнт(ы)
     sub_navigation:
       assignments_and_exercises: Заданьні і практыкаваньні

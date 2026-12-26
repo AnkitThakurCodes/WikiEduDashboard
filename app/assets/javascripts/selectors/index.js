@@ -6,6 +6,7 @@ import UserUtils from '../utils/user_utils.js';
 import { PageAssessmentGrades } from '../utils/article_finder_language_mappings.js';
 import CourseDateUtils from '../utils/course_date_utils.js';
 import DateCalculator from '../utils/date_calculator';
+import { isOpenNeedHelpTicket, isOpenPriorityTicket } from '../components/tickets/util';
 
 const getUsers = state => state.users.users;
 const getCurrentUserFromHtml = state => state.currentUserFromHtml;
@@ -365,10 +366,18 @@ export const firstValidationErrorMessage = createSelector(
   }
 );
 
-export const editPermissions = createSelector(
+// Course details and description stay editable on metadata-locked courses;
+// Details keeps the fields that affect course updates read-only.
+export const detailsEditPermissions = createSelector(
   [getCourse, getCurrentUser], (course, user) => {
-    if (course.metadata_locked || !user.isAdvancedRole) { return false; }
+    if (!user.isAdvancedRole) { return false; }
     return user.isAdmin || !course.closed;
+  }
+);
+
+export const editPermissions = createSelector(
+  [getCourse, detailsEditPermissions], (course, canEditDetails) => {
+    return !course.metadata_locked && canEditDetails;
   }
 );
 
@@ -390,6 +399,14 @@ export const getFilteredTickets = createSelector(
       .filter(ownerFilter)
       .filter(statusFilter);
   }
+);
+
+export const getOpenNeedHelpTickets = createSelector(
+  [getTickets], tickets => tickets.all.filter(isOpenNeedHelpTicket)
+);
+
+export const getOpenPriorityTickets = createSelector(
+  [getTickets], tickets => tickets.all.filter(isOpenPriorityTicket)
 );
 
 export const getTicketsById = createSelector(
